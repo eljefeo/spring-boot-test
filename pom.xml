@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+      Spring Boot 3.5.x = Spring Framework 6.2 = Jakarta EE 10 / Servlet 6.0 -> runs on Tomcat 10.1 (JWS 6).
+      Do NOT move to Spring Boot 4.x while on JWS 6: Boot 4 needs Servlet 6.1 (Tomcat 11).
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.12</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>doc-service-parent</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>doc-service</name>
+    <description>Document file service + merge services. One repo, one version, two WARs.</description>
+
+    <modules>
+        <module>docsvc-common</module>
+        <module>docsvc-file</module>
+        <module>docsvc-merge</module>
+    </modules>
+
+    <properties>
+        <java.version>21</java.version>
+        <!-- iText is AGPL or commercial. Confirm your organisation holds a commercial licence. -->
+        <itext.version>9.2.0</itext.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>docsvc-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.itextpdf</groupId>
+                <artifactId>kernel</artifactId>
+                <version>${itext.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.itextpdf</groupId>
+                <artifactId>bouncy-castle-adapter</artifactId>
+                <version>${itext.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>
