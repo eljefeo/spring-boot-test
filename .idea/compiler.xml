@@ -11,11 +11,19 @@
         <module name="docsvc-outbox" />
       </profile>
     </annotationProcessing>
+    <bytecodeTargetLevel>
+      <module name="docsvc-collation" target="21" />
+      <module name="docsvc-file" target="21" />
+      <module name="docsvc-merge" target="21" />
+      <module name="docsvc-outbox" target="21" />
+    </bytecodeTargetLevel>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
       <module name="docsvc-collation" options="-parameters" />
       <module name="docsvc-common" options="-parameters" />
+      <module name="docsvc-file" options="-parameters" />
+      <module name="docsvc-merge" options="-parameters" />
       <module name="docsvc-outbox" options="-parameters" />
     </option>
   </component>

@@ -1,0 +1,166 @@
+# ---------------------------------------------------------------------------
+# file-service.war defaults. Environment-specific values (DB URL, NAS path,
+# client callback URLs, Apigee cert DN, ...) go in an external file that
+# overrides anything here:
+#   /etc/doc-service/file-service.yml          (imported below)
+# Both WARs run in the same Tomcat, so each imports its OWN file; don't use a
+# JVM-wide spring.config.additional-location in setenv.sh.
+# ---------------------------------------------------------------------------
+spring:
+  application:
+    name: file-service
+  config:
+    import: optional:file:${DOCSVC_CONFIG_DIR:/etc/doc-service}/file-service.yml
+
+  datasource:
+    url: jdbc:oracle:thin:@//db-host:1521/DOCSVC
+    username: docsvc_app
+    # From /etc/doc-service/secrets.env (sourced by setenv.sh); startup fails if it's missing.
+    # Not SPRING_DATASOURCE_PASSWORD: both WARs share the JVM and that variable would hit both.
+    password: ${DOCSVC_FILE_DB_PASSWORD}
+    hikari:
+      pool-name: file-service
+      # Request threads + callback threads (feedback.worker.threads) + long-term storage threads
+      # (long-term-storage.worker.threads) + headroom. Each worker thread holds a connection for the
+      # length of one callback / one archive upload.
+      maximum-pool-size: 30
+      minimum-idle: 5
+      connection-timeout: 10000
+      max-lifetime: 1500000        # keep below any firewall/DB idle-kill timeout
+    # Alternative: a JWS/Tomcat JNDI pool instead of Hikari
+    # jndi-name: java:comp/env/jdbc/docsvc
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none               # schema is owned by db/schema-file-service-oracle.sql
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  servlet:
+    multipart:
+      max-file-size: 200MB
+      max-request-size: 210MB
+      file-size-threshold: 2MB     # bigger uploads spool to disk instead of heap
+
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  # Only used by embedded Tomcat (local runs). On JWS, Tomcat's server.xml governs.
+  forward-headers-strategy: none
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+docservice:
+  security:
+    require-client-certificate: true
+    allowed-subject-dns:
+      - "CN=apigee-mtls.example.com,OU=API Platform,O=Example Corp,C=US"
+    unauthenticated-paths:
+      - /actuator/health
+    client-id-header: X-Client-Id
+    on-behalf-of-header: X-On-Behalf-Of
+    # Apigee apps allowed to act for a client via X-On-Behalf-Of (the merge service's app)
+    trusted-service-client-ids:
+      - docsvc-merge
+    # Client ids allowed to call /ops/v1/** (run a worker now, see worker status)
+    ops-client-ids:
+      - docsvc-ops
+
+file:
+  # Apigee URL of the file service proxy; used in callback payloads and Location headers
+  public-base-url: https://api.example.com/file-service
+  storage:
+    base-path: /mnt/nas/documents  # same NFS mount on BOTH servers
+
+feedback:                          # "your document is ready" callbacks to clients
+  worker:
+    enabled: true
+    poll-interval: 5m              # scheduled run; new events also trigger an immediate run
+    initial-delay: 30s
+    threads: 4
+    max-items-per-run: 100
+    max-attempts: 10
+    initial-backoff: 30s
+    max-backoff: 1h
+    transaction-timeout: 60s       # > callback connect + read timeout
+  connect-timeout: 5s
+  read-timeout: 15s
+  # Outbound mTLS for callbacks (optional):
+  # tls:
+  #   key-store: /etc/doc-service/tls/feedback-client.p12
+  #   key-store-password: change-me
+  #   trust-store: /etc/doc-service/tls/feedback-trust.p12
+  #   trust-store-password: change-me
+  clients:
+    # key = value Apigee sends in X-Client-Id
+    acme:
+      callback-url: https://acme.example.com/hooks/documents
+      headers:
+        X-Api-Key: change-me
+    globex:
+      callback-url: https://globex.example.net/api/doc-ready
+
+long-term-storage:
+  endpoint-url: https://archive.example.com/api/v1/documents
+  headers:
+    X-Api-Key: change-me
+  response-id-field: archiveId
+  connect-timeout: 10s
+  read-timeout: 120s
+  # tls:                           # outbound mTLS to the archive system, if required
+  #   key-store: /etc/doc-service/tls/long-term-storage-client.p12
+  #   key-store-password: change-me
+  worker:
+    enabled: true
+    poll-interval: 5m              # scheduled run; new requests also trigger an immediate run
+    initial-delay: 45s
+    threads: 2
+    max-items-per-run: 50
+    max-attempts: 10
+    initial-backoff: 1m
+    max-backoff: 2h
+    transaction-timeout: 180s      # > long-term storage connect + read timeout (whole PDF upload)
+
+# ---------------------------------------------------------------------------
+# Logging for Splunk
+#  - FILE: one JSON object per line (Elastic Common Schema), every MDC field
+#    (correlationId, clientId, documentId, eventId, longTermStorageId, action, outcome,
+#    durationMs, worker, runId, ...) becomes a top-level JSON field.
+#    The Splunk Universal Forwarder tails this file (deploy/splunk/inputs.conf).
+#    Each WAR writes its own file: two logback instances must never share one.
+#  - CONSOLE: plain text into catalina.out for humans on the box.
+# ---------------------------------------------------------------------------
+logging:
+  file:
+    # Local runs/tests: export DOCSVC_LOG_DIR=./target (startup fails if the directory isn't writable)
+    name: ${DOCSVC_LOG_DIR:/var/log/doc-service}/file-service.json
+  structured:
+    format:
+      file: ecs
+    ecs:
+      service:
+        name: file-service           # every line says which WAR wrote it (service.name)
+        environment: prod          # override per environment in /etc/doc-service/file-service.yml
+  logback:
+    rollingpolicy:
+      max-file-size: 100MB
+      max-history: 7               # days kept locally; Splunk holds the long-term copy
+      total-size-cap: 2GB
+  level:
+    root: INFO
+    com.example.docservice: INFO
+    docservice.access: INFO        # one line per API request

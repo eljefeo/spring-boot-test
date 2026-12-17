@@ -1,0 +1,110 @@
+# ---------------------------------------------------------------------------
+# merge-service.war defaults. Environment-specific values go in
+#   /etc/doc-service/merge-service.yml       (imported below, overrides this file)
+# Secrets come from /etc/doc-service/secrets.env (sourced by setenv.sh):
+#   DOCSVC_MERGE_DB_PASSWORD     own Oracle schema (MERGE_REQUEST tables)
+#   DOCSVC_MERGE_CLIENT_SECRET   Apigee OAuth client credentials
+#
+# This WAR has its own schema but NO NAS access and NO access to file service tables.
+# It reads and stores documents only through the file service API, via Apigee.
+# ---------------------------------------------------------------------------
+spring:
+  application:
+    name: merge-service
+  config:
+    import: optional:file:${DOCSVC_CONFIG_DIR:/etc/doc-service}/merge-service.yml
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+  # Own schema: db/schema-merge-service-oracle.sql. Both WARs share one JVM, so each names its
+  # password variable explicitly (a shared SPRING_DATASOURCE_PASSWORD would hit both).
+  datasource:
+    url: jdbc:oracle:thin:@//db-host:1521/DOCSVC
+    username: docsvc_merge
+    password: ${DOCSVC_MERGE_DB_PASSWORD}
+    hikari:
+      pool-name: merge-service
+      # Short transactions only (claim, result, insert): request threads + worker threads + headroom
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+      max-lifetime: 1500000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+docservice:
+  security:
+    require-client-certificate: true
+    allowed-subject-dns:
+      - "CN=apigee-mtls.example.com,OU=API Platform,O=Example Corp,C=US"
+    unauthenticated-paths:
+      - /actuator/health
+    client-id-header: X-Client-Id
+    # Nobody may act on behalf of others when calling merge.
+    trusted-service-client-ids: []
+    # Client ids allowed to call /ops/v1/** here (run the merge worker now, see its status)
+    ops-client-ids:
+      - docsvc-ops
+
+merge:
+  max-documents: 500
+  max-total-bytes: 2147483648      # 2 GB of source PDFs per request
+  temp-path: /var/tmp/merge-service
+  # Apigee URL of the merge proxy (status URLs in Location headers)
+  public-base-url: https://api.example.com/merge-service
+  # A PROCESSING row belongs to one worker for this long; after that another worker takes it over.
+  # Must exceed the longest merge (lookup + downloads + merge + upload).
+  lease: 30m
+  worker:
+    enabled: true
+    poll-interval: 5m              # scheduled run; new requests also trigger an immediate run
+    initial-delay: 40s
+    threads: 2                     # merges are CPU/memory heavy and share the JVM with the file service
+    max-items-per-run: 20
+    max-attempts: 5
+    initial-backoff: 1m
+    max-backoff: 30m
+    transaction-timeout: 30s       # only the short claim/result transactions
+  file-api:
+    # Apigee proxy of the file service. Merge calls go out to Apigee and back in (OAuth + mTLS),
+    # as the architecture requires, even though both WARs run in the same Tomcat today.
+    base-url: https://api.example.com/file-service
+    connect-timeout: 10s
+    read-timeout: 120s
+    upload-attempts: 3
+  oauth:
+    token-url: https://api.example.com/oauth/client_credential/accesstoken
+    client-id: docsvc-merge    # must be in the file service's trusted-service-client-ids
+    client-secret: ${DOCSVC_MERGE_CLIENT_SECRET}
+    refresh-before-expiry: 60s
+
+# Logging for Splunk: see the file service application.yml for the full explanation.
+logging:
+  file:
+    name: ${DOCSVC_LOG_DIR:/var/log/doc-service}/merge-service.json
+  structured:
+    format:
+      file: ecs
+    ecs:
+      service:
+        name: merge-service
+        environment: prod          # override in /etc/doc-service/merge-service.yml
+  logback:
+    rollingpolicy:
+      max-file-size: 100MB
+      max-history: 7
+      total-size-cap: 2GB
+  level:
+    root: INFO
+    com.example.docservice: INFO
+    docservice.access: INFO

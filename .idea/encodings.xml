@@ -3,6 +3,8 @@
   <component name="Encoding">
     <file url="file://$PROJECT_DIR$/docsvc-collation/src/main/java" charset="UTF-8" />
     <file url="file://$PROJECT_DIR$/docsvc-common/src/main/java" charset="UTF-8" />
+    <file url="file://$PROJECT_DIR$/docsvc-file/src/main/java" charset="UTF-8" />
+    <file url="file://$PROJECT_DIR$/docsvc-merge/src/main/java" charset="UTF-8" />
     <file url="file://$PROJECT_DIR$/docsvc-outbox/src/main/java" charset="UTF-8" />
     <file url="file://$PROJECT_DIR$/src/main/java" charset="UTF-8" />
     <file url="file://$PROJECT_DIR$/src/main/resources" charset="UTF-8" />
